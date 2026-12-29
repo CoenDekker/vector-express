@@ -101,10 +101,14 @@ the site's ID and environment variables and changes its default URL to
 `https://vector-express.netlify.app`. Renaming the npm package alone does not
 rename the live Netlify site.
 
-Authenticate once, then deploy the combined root build to the existing site:
+Authenticate with Netlify (not `npm login`), then deploy the combined root build
+to the existing site. `netlify login` opens a browser so you can authorize the
+Netlify account that owns the site. Check that the CLI is authenticated before
+deploying:
 
 ```sh
 npx netlify login
+npx netlify status
 npx netlify sites:list --filter gamelist-express
 npm run deploy
 ```
@@ -161,12 +165,15 @@ The existing Notion schema and database remain unchanged.
 | DELETE | `/api/gamelist/game/:id`           | Trash game (write key required)     |
 
 Creating a game requires `name`, HTTP(S) `coverUrl`, `platform`, and `status`
-(an array of unique non-empty values). Optional fields are `completed` (boolean),
+(an array of unique non-empty values). Optional fields are `completed` and `partner` (booleans),
 `developer` (up to 200 characters), and `release` (four-digit year, optional trailing `*`).
 Status options conventionally include `playing`, `replaying`, `queued`, `finished`,
 `unplayed`, `pause`, and `backlog`; multiple values require a Notion Multi-select.
 PATCH accepts any of these fields plus `rating` (select value; empty string clears it).
 Empty strings also clear `developer` and `release`. Responses use `image` for the cover URL.
+`partner` maps to the Notion `partner` Checkbox property, defaults to `false` on
+create, and is returned as `false` when absent on older pages. PATCH accepts
+`true` or `false` and leaves it unchanged when omitted.
 
 ```sh
 curl -X POST https://vector-express.netlify.app/api/gamelist \
