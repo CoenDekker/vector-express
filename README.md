@@ -165,7 +165,7 @@ The existing Notion schema and database remain unchanged.
 | DELETE | `/api/gamelist/game/:id`           | Trash game (write key required)     |
 
 Creating a game requires `name`, HTTP(S) `coverUrl`, `platform`, and `status`
-(an array of unique non-empty values). Optional fields are `completed` and `heart` (booleans),
+(an array of unique non-empty values). Optional fields are `completed`, `heart`, and `ownedPhysical` (booleans),
 `developer` (up to 200 characters), and `release` (four-digit year, optional trailing `*`).
 Status options conventionally include `playing`, `replaying`, `queued`, `finished`,
 `unplayed`, `pause`, and `backlog`; multiple values require a Notion Multi-select.
@@ -174,6 +174,10 @@ Empty strings also clear `developer` and `release`. Responses use `image` for th
 `heart` (renamed from `partner`) maps to the Notion `heart` Checkbox property, defaults to `false` on
 create, and is returned as `false` when absent on older pages. PATCH accepts
 `true` or `false` and leaves it unchanged when omitted.
+`ownedPhysical` maps to the Notion `owned physical` Checkbox property, which must
+exist in the game database. It defaults to `false` on create and when absent on
+older pages. All game read endpoints include it. PATCH accepts `true` or `false`
+and leaves it unchanged when omitted; non-boolean values are rejected.
 
 ```sh
 curl -X POST https://vector-express.netlify.app/api/gamelist \
