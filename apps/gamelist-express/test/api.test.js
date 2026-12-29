@@ -53,7 +53,8 @@ test("game search and read retain their response shape", async () => {
     assert.equal(result.body[0].name, "Rayman");
     assert.deepEqual(result.body[0].status, ["queued"]);
     assert.equal(result.body[0].platform, "PC, Switch");
-    assert.equal(result.body[0].partner, false);
+    assert.equal(result.body[0].heart, false);
+    assert.equal(Object.hasOwn(result.body[0], "partner"), false);
 
     notion().get(`/v1/pages/${testPageId}`).reply(200, gamePage);
     assert.equal((await request(game, `/api/gamelist/game/${testPageId}`)).body.name, "Rayman");
@@ -63,7 +64,8 @@ test("game writes require authentication and support create, edit, and delete", 
     assert.equal((await request(game, "/api/gamelist", "POST", {})).status, 401);
     notion().get(`/v1/databases/${gameDatabase}`).reply(200, { properties: { status: { type: "multi_select" } } });
     notion().post("/v1/pages", (body) =>
-        body.parent.database_id === gameDatabase && body.properties.partner.checkbox === false).reply(200, gamePage);
+        body.parent.database_id === gameDatabase && body.properties.heart.checkbox === false &&
+        !Object.hasOwn(body.properties, "partner")).reply(200, gamePage);
     assert.equal((await request(game, "/api/gamelist", "POST", {
         name: "Rayman", coverUrl: "https://example.com/cover.jpg", platform: "PC", status: ["queued"],
     }, gameKey)).status, 201);
@@ -76,44 +78,50 @@ test("game writes require authentication and support create, edit, and delete", 
     assert.equal((await request(game, `/api/gamelist/game/${testPageId}`, "DELETE", undefined, gameKey)).body.deleted, true);
 });
 
-test("Partner checkbox round-trips through reads, creates, and partial updates", async () => {
-    const partnerPage = (checked) => page(gameDatabase, {
-        ...gamePage.properties, partner: { type: "checkbox", checkbox: checked },
+test("Heart checkbox round-trips through reads, creates, and partial updates", async () => {
+    const heartPage = (checked) => page(gameDatabase, {
+        ...gamePage.properties, heart: { type: "checkbox", checkbox: checked },
     });
     notion().post(`/v1/databases/${gameDatabase}/query`)
-        .reply(200, { results: [partnerPage(true)], next_cursor: null });
+        .reply(200, { results: [heartPage(true)], next_cursor: null });
     const listed = await request(game, "/api/gamelist");
     assert.equal(listed.status, 200);
-    assert.equal(listed.body[0].partner, true);
-    notion().get(`/v1/pages/${testPageId}`).reply(200, partnerPage(true));
-    assert.equal((await request(game, `/api/gamelist/game/${testPageId}`)).body.partner, true);
+    assert.equal(listed.body[0].heart, true);
+    notion().get(`/v1/pages/${testPageId}`).reply(200, heartPage(true));
+    assert.equal((await request(game, `/api/gamelist/game/${testPageId}`)).body.heart, true);
 
     const details = { name: "Rayman", coverUrl: "https://example.com/cover.jpg", platform: "PC", status: ["queued"] };
-    assert.equal((await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { partner: true })).status, 401);
-    for (const partner of [true, false]) {
+    assert.equal((await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { heart: true })).status, 401);
+    assert.equal((await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { partner: true }, gameKey)).status, 400);
+    for (const heart of [true, false]) {
         notion().get(`/v1/databases/${gameDatabase}`).reply(200, { properties: { status: { type: "multi_select" } } });
-        notion().post("/v1/pages", (body) => body.properties.partner.checkbox === partner)
-            .reply(200, partnerPage(partner));
-        const created = await request(game, "/api/gamelist", "POST", { ...details, partner }, gameKey);
+        notion().post("/v1/pages", (body) => body.properties.heart.checkbox === heart &&
+            !Object.hasOwn(body.properties, "partner"))
+            .reply(200, heartPage(heart));
+        const created = await request(game, "/api/gamelist", "POST", { ...details, heart }, gameKey);
         assert.equal(created.status, 201);
-        assert.equal(created.body.partner, partner);
+        assert.equal(created.body.heart, heart);
 
-        notion().get(`/v1/pages/${testPageId}`).reply(200, partnerPage(!partner));
-        notion().patch(`/v1/pages/${testPageId}`, { properties: { partner: { checkbox: partner } } })
-            .reply(200, partnerPage(partner));
-        const updated = await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { partner }, gameKey);
+        notion().get(`/v1/pages/${testPageId}`).reply(200, heartPage(!heart));
+        notion().patch(`/v1/pages/${testPageId}`, { properties: { heart: { checkbox: heart } } })
+            .reply(200, heartPage(heart));
+        const updated = await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { heart }, gameKey);
         assert.equal(updated.status, 200);
-        assert.equal(updated.body.partner, partner);
+        assert.equal(updated.body.heart, heart);
     }
 
-    notion().get(`/v1/pages/${testPageId}`).reply(200, partnerPage(true));
+    notion().get(`/v1/pages/${testPageId}`).reply(200, heartPage(true));
     notion().patch(`/v1/pages/${testPageId}`, { properties: { completed: { checkbox: true } } })
-        .reply(200, partnerPage(true));
+        .reply(200, heartPage(true));
     const unchanged = await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { completed: true }, gameKey);
-    assert.equal(unchanged.body.partner, true, "omitting Partner must not clear it");
+    assert.equal(unchanged.body.heart, true, "omitting Heart must not clear it");
 
-    for (const partner of ["true", 1, null]) {
-        assert.equal((await request(game, "/api/gamelist", "POST", { ...details, partner }, gameKey)).status, 400);
-        assert.equal((await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { partner }, gameKey)).status, 400);
+    for (const heart of ["true", 1, null]) {
+        const created = await request(game, "/api/gamelist", "POST", { ...details, heart }, gameKey);
+        assert.equal(created.status, 400);
+        assert.equal(created.body.error, "heart must be a boolean.");
+        const updated = await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { heart }, gameKey);
+        assert.equal(updated.status, 400);
+        assert.equal(updated.body.error, "heart must be a boolean.");
     }
 });

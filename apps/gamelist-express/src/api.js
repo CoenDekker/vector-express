@@ -96,7 +96,7 @@ router.patch("/gamelist/game/:id", express.json(), async (req, res) => {
   }
 
   const changes = req.body;
-  const fields = ["name", "coverUrl", "platform", "status", "rating", "completed", "partner", "developer", "release"];
+  const fields = ["name", "coverUrl", "platform", "status", "rating", "completed", "heart", "developer", "release"];
   if (!changes || typeof changes !== "object" || Array.isArray(changes) ||
     !Object.keys(changes).length || Object.keys(changes).some((field) => !fields.includes(field))) {
     return res.status(400).json({ error: `Provide one or more of: ${fields.join(", ")}.` });
@@ -105,7 +105,7 @@ router.patch("/gamelist/game/:id", express.json(), async (req, res) => {
   const properties = {};
   let statusChange;
   for (const [field, value] of Object.entries(changes)) {
-    if (field === "completed" || field === "partner") {
+    if (field === "completed" || field === "heart") {
       if (typeof value !== "boolean") {
         return res.status(400).json({ error: `${field} must be a boolean.` });
       }
@@ -264,14 +264,14 @@ router.post("/gamelist", express.json(), async (req, res) => {
     return res.status(401).json({ error: "Unauthorized." });
   }
 
-  const { name, coverUrl, platform, status, developer, release, partner = false } = req.body || {};
+  const { name, coverUrl, platform, status, developer, release, heart = false } = req.body || {};
   const statuses = Array.isArray(status) ? status : [status];
   const completed = req.body?.completed ?? false;
   if (typeof completed !== "boolean") {
     return res.status(400).json({ error: "completed must be a boolean." });
   }
-  if (typeof partner !== "boolean") {
-    return res.status(400).json({ error: "partner must be a boolean." });
+  if (typeof heart !== "boolean") {
+    return res.status(400).json({ error: "heart must be a boolean." });
   }
   if (developer !== undefined && (typeof developer !== "string" || developer.length > 200)) {
     return res.status(400).json({ error: "Invalid developer." });
@@ -323,7 +323,7 @@ router.post("/gamelist", express.json(), async (req, res) => {
         platform: { multi_select: [{ name: platform.trim() }] },
         status: makeStatusProperty(statusType, statuses),
         completed: { checkbox: completed },
-        partner: { checkbox: partner },
+        heart: { checkbox: heart },
         ...(developer?.trim() ? { developer: { rich_text: [{ text: { content: developer.trim() } }] } } : {}),
         ...(release?.trim() ? { release: { rich_text: [{ text: { content: release.trim() } }] } } : {}),
       },
@@ -472,6 +472,6 @@ function getGameObject(gamedata) {
     developer: gamedata.properties?.developer?.rich_text?.map((text) => text.plain_text).join("") || "",
     release: gamedata.properties?.release?.rich_text?.map((text) => text.plain_text).join("") || "",
     completed: gamedata.properties?.completed?.checkbox ?? false,
-    partner: gamedata.properties?.partner?.checkbox ?? false,
+    heart: gamedata.properties?.heart?.checkbox ?? false,
   };
 }
