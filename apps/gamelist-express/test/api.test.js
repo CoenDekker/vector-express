@@ -54,6 +54,7 @@ test("game search and read retain their response shape", async () => {
     assert.deepEqual(result.body[0].status, ["queued"]);
     assert.equal(result.body[0].platform, "PC, Switch");
     assert.equal(result.body[0].heart, false);
+    assert.equal(result.body[0].ownedPhysical, false);
     assert.equal(Object.hasOwn(result.body[0], "partner"), false);
 
     notion().get(`/v1/pages/${testPageId}`).reply(200, gamePage);
@@ -65,6 +66,7 @@ test("game writes require authentication and support create, edit, and delete", 
     notion().get(`/v1/databases/${gameDatabase}`).reply(200, { properties: { status: { type: "multi_select" } } });
     notion().post("/v1/pages", (body) =>
         body.parent.database_id === gameDatabase && body.properties.heart.checkbox === false &&
+        body.properties["owned physical"].checkbox === false &&
         !Object.hasOwn(body.properties, "partner")).reply(200, gamePage);
     assert.equal((await request(game, "/api/gamelist", "POST", {
         name: "Rayman", coverUrl: "https://example.com/cover.jpg", platform: "PC", status: ["queued"],
@@ -81,6 +83,60 @@ test("game writes require authentication and support create, edit, and delete", 
 test("Heart checkbox round-trips through reads, creates, and partial updates", async () => {
     const heartPage = (checked) => page(gameDatabase, {
         ...gamePage.properties, heart: { type: "checkbox", checkbox: checked },
+    });
+
+    test("Owned physical maps to its Notion checkbox across reads, creates, and partial updates", async () => {
+        const ownedPage = (checked) => page(gameDatabase, {
+            ...gamePage.properties,
+            "owned physical": { type: "checkbox", checkbox: checked },
+        });
+        for (const path of ["/api/gamelist", "/api/gamelist/initial", "/api/gamelist/search?name=Rayman"]) {
+            notion().post(`/v1/databases/${gameDatabase}/query`)
+                .reply(200, { results: [ownedPage(true)], next_cursor: null });
+            const result = await request(game, path);
+            assert.equal(result.status, 200);
+            assert.equal(result.body[0].ownedPhysical, true, path);
+        }
+
+        const details = { name: "Rayman", coverUrl: "https://example.com/cover.jpg", platform: "PC", status: ["queued"] };
+        assert.equal((await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { ownedPhysical: true })).status, 401);
+        for (const ownedPhysical of [true, false]) {
+            notion().get(`/v1/pages/${testPageId}`).reply(200, ownedPage(ownedPhysical));
+            const loaded = await request(game, `/api/gamelist/game/${testPageId}`);
+            assert.equal(loaded.status, 200);
+            assert.equal(loaded.body.ownedPhysical, ownedPhysical);
+
+            notion().get(`/v1/databases/${gameDatabase}`).reply(200, { properties: { status: { type: "multi_select" } } });
+            notion().post("/v1/pages", (body) => body.properties["owned physical"].checkbox === ownedPhysical)
+                .reply(200, ownedPage(ownedPhysical));
+            const created = await request(game, "/api/gamelist", "POST", { ...details, ownedPhysical }, gameKey);
+            assert.equal(created.status, 201);
+            assert.equal(created.body.ownedPhysical, ownedPhysical);
+
+            notion().get(`/v1/pages/${testPageId}`).reply(200, ownedPage(!ownedPhysical));
+            notion().patch(`/v1/pages/${testPageId}`, { properties: { "owned physical": { checkbox: ownedPhysical } } })
+                .reply(200, ownedPage(ownedPhysical));
+            const updated = await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { ownedPhysical }, gameKey);
+            assert.equal(updated.status, 200);
+            assert.equal(updated.body.ownedPhysical, ownedPhysical);
+        }
+
+        notion().get(`/v1/pages/${testPageId}`).reply(200, ownedPage(true));
+        notion().patch(`/v1/pages/${testPageId}`, { properties: { completed: { checkbox: true } } })
+            .reply(200, ownedPage(true));
+        const unchanged = await request(game, `/api/gamelist/game/${testPageId}`, "PATCH", { completed: true }, gameKey);
+        assert.equal(unchanged.body.ownedPhysical, true, "omitting Owned physical must not clear it");
+
+        for (const ownedPhysical of ["true", 1, null]) {
+            for (const [path, method, body] of [
+                ["/api/gamelist", "POST", { ...details, ownedPhysical }],
+                [`/api/gamelist/game/${testPageId}`, "PATCH", { ownedPhysical }],
+            ]) {
+                const invalid = await request(game, path, method, body, gameKey);
+                assert.equal(invalid.status, 400);
+                assert.equal(invalid.body.error, "ownedPhysical must be a boolean.");
+            }
+        }
     });
     notion().post(`/v1/databases/${gameDatabase}/query`)
         .reply(200, { results: [heartPage(true)], next_cursor: null });
